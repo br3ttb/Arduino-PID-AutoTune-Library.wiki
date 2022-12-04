@@ -4,26 +4,32 @@ Sorry！ My English is pool. So I only can wirte the Wiki with Chinese.
 我花了一周时间消化、吸收此库，最终搞定，效果很好。
 
 为了能真正理解，我逐行注释了作者的程序，并且做了以下改动：
-1、将所有 Double 变量根据具体数据的需要，改为 int 或 float，对于单片机而言，内存还是有点紧张的。
-2、改变了采样周期的算法，因为这个应该和对象的特征强相关，需要在相应的数量级，最好和输入数据的采样率一致。
-3、改变了峰值从获取方式，采用采样过程中所有峰值的平均值，而非原来的最大值。我觉得这样更接近对象特性。
-4、改变了震荡周期的获取方式，原来是用最后一个震荡周期的数值，改为取采样过程后 N 个震荡周期的平均值。
-5、改变整定结束的判断条件，强制采集12个峰值（6高、6低），即6个震荡周期后停止。
-6、修改了虚假峰值判断的处理，原来似乎少了一次 count + 1。
+
+. 将所有 Double 变量根据具体数据的需要，改为 int 或 float，对于单片机而言，内存还是有点紧张的。
+. 改变了采样周期的算法，因为这个应该和对象的特征强相关，需要在相应的数量级，最好和输入数据的采样率一致。
+. 改变了峰值从获取方式，采用采样过程中所有峰值的平均值，而非原来的最大值。我觉得这样更接近对象特性。
+. 改变了震荡周期的获取方式，原来是用最后一个震荡周期的数值，改为取采样过程后 N 个震荡周期的平均值。
+. 改变整定结束的判断条件，强制采集12个峰值（6高、6低），即6个震荡周期后停止。
+. 修改了虚假峰值判断的处理，原来似乎少了一次 count + 1。
 
 上述改变不一定合适，供大家参考，至少修改后应用于我的小车直流电机调速效果很好！
 
-PID 算法我使用的是 Arduino 的 PID_v2 库。
+PID 算法使用的是 Arduino 的 PID_v2 库。
 
 以下是修改后的代码：
 
 PID_AutoTune_v1.h 
-/*
+
+/******************************************************************************
+
 因为此库的说明比较少，故仔细阅读源代码，并结合作者的文章后，加上自己理解后的注释。
+
 作者原文链接：http://brettbeauregard.com/blog/2012/01/arduino-pid-autotune-library/
+
 有热心读者将其翻译：https://blog.csdn.net/foxclever/article/details/102645642
 	
 使用此库要注意以下几点：
+
 1、确定要调节的对象输入(input)、输出(output)范围，从而确定合适的输入控制方向转换判断值(setpoint)、
    回差值(NoiseBand)，以及对应的输出中值(outputStart)、输出高低值(oStep)。
 	 	 
@@ -42,57 +48,74 @@ PID_AutoTune_v1.h
 
 3、注意：这个库算法是默认输出控制值和输入值成正比的，即计算后的输出增加，控制产生的输入也增加，
    如果你的控制对象不是如此，需要修改库函数中的相应计算！
-	   
+
 4、库函数中使用了 millis() 函数确定计算间隔，所以必须保证函数返回的是 1ms，在 RTOS 中不能因修改 Tick 频率而改变！
- PID 库也是同样，利用了 millis() 确定计算间隔！
-	
+   PID 库也是同样，利用了 millis() 确定计算间隔！
+
 5、计算周期是由 sampleTime 确定，此值是隐性初始化的，在函数 SetLookbackSec 中确定，此函数是确定回溯峰值的时间，
-   最小值 1 秒，对应回查次数 10，sampleTime 为 100 ms。
+   最小值 1 秒，对应回查次数 10，sampleTime 为 100 ms；
    小于 25 秒，对应 sampleTime 为 250ms，回查次数为：时间*4
    大于等于 25 秒，对应 sampleTime 为：时间*10 ms，回查次数为：100
 	
---------- 20221124 ---------- by Embedream
-测试发现，原来的采样时间不合适，需要根据对象的时间常数确定合适的采样时间。
-目前我所测试的对象采样时间 20ms 合适。修改了函数 SetLookbackSec().
-回溯次数修改为最多 20 次，减少了输入指保存数组。
+   --------- 20221124 ---------- by Embedream
+   测试发现，原来的采样时间不合适，需要根据对象的时间常数确定合适的采样时间。
 
-此外，修改了未到采样时间的返回值，原来是 false ，改为 2。
-	
-感觉使用 double 类型的变量有点多余，根据数据功能不同，修改为 int 或 float。
+   目前我所测试的对象采样时间 20ms 合适。修改了函数 SetLookbackSec().
 
-将文件放在源程序目录下，作为程序的一个模块，便于管理。    	
-*/
+   回溯次数修改为最多 20 次，减少了输入指保存数组。
+
+   此外，修改了未到采样时间的返回值，原来是 false ，改为 2。
+
+   感觉使用 double 类型的变量有点多余，根据数据功能不同，修改为 int 或 float。
+
+   将文件放在源程序目录下，作为程序的一个模块，便于管理。
+*****************************************************************************/
 
 #ifndef PID_AutoTune_v0
+
 #define PID_AutoTune_v0
+
 #define LIBRARY_VERSION	0.0.1
 
 class PID_ATune
+
 {
-  public:
+
+public:
+
   //commonly used functions **************************************************************************
+
   PID_ATune(int*, int*);         // * Constructor.  links the Autotune to a given PID
+
   int Runtime();	         // * Similar to the PID Compue function, returns non 0 when done
-  void Cancel();		 // * Stops the AutoTune	
-	
+
+  void Cancel();		 // * Stops the AutoTune
+
   void SetOutputStep(int);	// * how far above and below the starting value will the output step?	
-  int GetOutputStep();							  	
+
+  int GetOutputStep();
 	
   void SetControlType(int); 	// * Determies if the tuning parameters returned will be PI (D=0)
+
   int GetControlType();		//   or PID.  (0=PI, 1=PID)			
-	
+
   void SetLookbackSec(int);	// * how far back are we looking to identify peaks
+
   int GetLookbackSec();		
 	
-   void SetNoiseBand(int);	// * the autotune will ignore signal chatter smaller than this value
-   int GetNoiseBand();		//   this should be acurately set
+  void SetNoiseBand(int);	// * the autotune will ignore signal chatter smaller than this value
+
+  int GetNoiseBand();		//   this should be acurately set
 	
-   float GetKp();		// * once autotune is complete, these functions contain the
-   float GetKi();		//   computed tuning parameters.  
-   float GetKd();		
+  float GetKp();		// * once autotune is complete, these functions contain the
+
+  float GetKi();		//   computed tuning parameters.  
+
+  float GetKd();		
 	
-   float GetKu();		// 增加 Ku 输出，便于判断计算结果  221122
-   float GetPu();		// 增加 Pu 输出，便于判断计算结果  221122
+  float GetKu();		// 增加 Ku 输出，便于判断计算结果  221122
+
+  float GetPu();		// 增加 Pu 输出，便于判断计算结果  221122
 	
  private:
    bool isMax, isMin;		// 运算中出现最大、最小值标志
@@ -120,43 +143,60 @@ class PID_ATune
 };
 #endif
 
+
 PID_AutoTune_v1.cpp
 
- #if ARDUINO >= 100
- #include "Arduino.h"
- #else
- #include "WProgram.h"
- #endif
+#if ARDUINO >= 100
 
- #include "PID_AutoTune_v1.h"
+#include "Arduino.h"
 
- // * Constructor.  links the Autotune to a given PID
+#else
+
+#include "WProgram.h"
+
+#endif
+
+#include "PID_AutoTune_v1.h"
+
+// * Constructor.  links the Autotune to a given PID
+
 PID_ATune::PID_ATune(int* Input, int* Output)
 {
-   input = Input;
-   output = Output;
-   controlType =0 ; 		//default to PI
-   noiseBand = 1;
-   running = false;
-   oStep = 30;
-   SetLookbackSec(2);
-   lastTime = millis();
+
+input = Input;
+
+output = Output;
+
+controlType =0 ; 		//default to PI
+
+noiseBand = 1;
+
+running = false;
+
+oStep = 30;
+
+SetLookbackSec(2);
+
+lastTime = millis();
 }
 
 // * Stops the AutoTune	
 void PID_ATune::Cancel()
 {
-   running = false;
+
+running = false;
+
 } 
  
 // * Similar to the PID Compue function, returns non 0 when done
 // 修改返回值，0 - 执行计算，未完成整定， 1 - 执行计算，完成整定过程， 2 - 采样时间未到，未执行计算。 221122 by Embedream
 int PID_ATune::Runtime()
 {
-   int i,iSum;
+
+  int i,iSum;
   
-   unsigned long now = millis();
-   if((now-lastTime) < ((unsigned long)sampleTime)) return 2;	// 原来返回值为 false  不符合函数定义，也无法区分，改为 2，by Embedream 20221122
+  unsigned long now = millis();
+  if((now-lastTime) < ((unsigned long)sampleTime)) return 2;	// 原来返回值为 false  不符合函数定义，也无法区分，改为 2，by Embedream 20221122
 	
   // 开始整定计算
    lastTime = now;
@@ -257,7 +297,7 @@ int PID_ATune::Runtime()
   */
   if(justchanged && peakCount == 12)
   { 
-  	//we've transitioned.  check if we can autotune based on the last peaks
+    //we've transitioned.  check if we can autotune based on the last peaks
     iSum = 0;
     for(i = 2; i <= 10; i++)  iSum += abs(peaks[i] - peaks[i+1]);    
     iSum /= 9;                                      // 取 9 次峰峰值平均值
@@ -341,12 +381,15 @@ int PID_ATune::GetNoiseBand()
 /*
   设置峰值回溯时间，单位 0.1 秒，最小 0.2秒， 最大 4 秒，by Embedream 20221124
 */
+
 void PID_ATune::SetLookbackSec(int value)
 {
-   if (value < 2) value = 2;
-   if (value > 40) value = 40;
+
+  if (value < 2) value = 2;
+  
+  if (value > 40) value = 40;
   		
-   if(value < 20)
+  if(value < 20)
    {
       nLookBack = 6;                // 按目前实际周期约300ms、采样周期 20ms 考虑，一个周期只有 15 点，回溯 6 点即可。
       sampleTime = value*10;	    // 改为 Value*10 ms， 20、30、40 ~ 200ms
@@ -382,4 +425,4 @@ int PID_ATune::GetLookbackSec()
    return nLookBack * sampleTime / 1000;
 }
 
-详细说明见：https://blog.csdn.net/embedream/article/details/128060621?spm=1001.2014.3001.5501
+详细说明见：https://blog.csdn.net/embedream/article/details/128060621[掌上单片机实验室 - 实现PID自整定]
